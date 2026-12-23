@@ -1,0 +1,118 @@
+name: fastmcp-agentic-maintenance
+build: []
+push: []
+pull:
+  - prefect.deployments.steps.git_clone:
+      id: source
+      repository: https://github.com/PrefectHQ/fastmcp.git
+      commit_sha: "{{ $FASTMCP_AGENTIC_REF }}"
+  - prefect.deployments.steps.set_working_directory:
+      directory: "{{ source.directory }}/.github/agentic"
+definitions:
+  # Cloud's managed pool accepts only tags like this one, never an exact version: it
+  # crashes the run before it starts. The packages below replace the image's Prefect.
+  locked: &locked
+    image: prefecthq/prefect:3-python3.12
+    # The deploy fills these in from uv.lock (scripts/locked.py), so runs use the
+    # versions the tests ran against.
+    pip_packages: __LOCKED_REQUIREMENTS__
+deployments:
+  - name: cloud-triage-intake
+    version: "{{ $FASTMCP_AGENTIC_REF }}"
+    entrypoint: flows/triage.py:triage_intake
+    schedules: []
+    concurrency_limit: 8
+    parameters: {}
+    work_pool:
+      name: managed
+      job_variables:
+        <<: *locked
+        compute_profile: medium
+        timeout: 7800
+  - name: cloud-triage-follow-through
+    version: "{{ $FASTMCP_AGENTIC_REF }}"
+    entrypoint: flows/followup.py:follow_through
+    concurrency_limit: 1
+    parameters: {}
+    schedules:
+      # Hourly: send handed-off issues whose state changed back through intake.
+      # No model runs here; each intake it starts is one an issue event would start.
+      - cron: "45 * * * *"
+        timezone: UTC
+    work_pool:
+      name: managed
+      job_variables:
+        <<: *locked
+        compute_profile: small
+        timeout: 900
+  - name: cloud-triage-health
+    version: "{{ $FASTMCP_AGENTIC_REF }}"
+    entrypoint: flows/followup.py:health_check
+    concurrency_limit: 1
+    parameters: {}
+    schedules:
+      # Hourly: check every job ran and every open item sits somewhere. No model runs;
+      # Slack hears only when the set of problems changes.
+      - cron: "20 * * * *"
+        timezone: UTC
+    work_pool:
+      name: managed
+      job_variables:
+        <<: *locked
+        compute_profile: small
+        timeout: 500
+  - name: cloud-pr-review
+    version: "{{ $FASTMCP_AGENTIC_REF }}"
+    entrypoint: flows/pr_review.py:pr_review
+    schedules: []
+    concurrency_limit: 4
+    parameters: {}
+    work_pool:
+      name: managed
+      job_variables:
+        <<: *locked
+        compute_profile: small
+        timeout: 1500
+  - name: contributor-reassess
+    version: "{{ $FASTMCP_AGENTIC_REF }}"
+    entrypoint: flows/contributors.py:contributor_reassess
+    concurrency_limit: 1
+    parameters: {}
+    # Run by hand after the graph's rules change: triage assesses every merge author again.
+    work_pool:
+      name: managed
+      job_variables:
+        <<: *locked
+        compute_profile: small
+        timeout: 1500
+  - name: fastmcp-stats
+    version: "{{ $FASTMCP_AGENTIC_REF }}"
+    entrypoint: flows/stats.py:fastmcp_stats
+    concurrency_limit: 1
+    parameters: {}
+    schedules:
+      # Daily, after PyPI's and npm's counts for the previous day land. No model runs.
+      - cron: "15 10 * * *"
+        timezone: UTC
+    work_pool:
+      name: managed
+      job_variables:
+        <<: *locked
+        compute_profile: small
+        timeout: 600
+  - name: cloud-triage-memory-sync
+    version: "{{ $FASTMCP_AGENTIC_REF }}"
+    entrypoint: flows/contributors.py:triage_memory_sync
+    concurrency_limit: 1
+    parameters: {}
+    schedules:
+      # Re-index what changed in the last two hours; overlapping windows make a
+      # missed run harmless. Does nothing while memory is off in the config.
+      - cron: "*/30 * * * *"
+        timezone: UTC
+    work_pool:
+      name: managed
+      job_variables:
+        <<: *locked
+        compute_profile: small
+        timeout: 1800

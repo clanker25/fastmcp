@@ -1,0 +1,48 @@
+# fastmcp triage
+
+the automation that triages [FastMCP](https://github.com/PrefectHQ/fastmcp)'s issues and
+pull requests. it runs as Python flows on Prefect Cloud, and every run checks out a
+pinned commit of this repository.
+
+**live:** the [triage floor](https://sites.wisp.place/prefect.io/triage-floor/) shows open
+work, what triage decided about it, and who holds it.
+
+## use
+
+triage reads each new issue and outside pull request, tries to reproduce bugs, runs a
+contribution's tests before and after the change, and has a second model try to refute
+its conclusion before anything is posted. it labels, posts comment-only reviews, and
+assigns authors whose fixes hold up. it never merges, and anything it isn't sure about
+waits for a maintainer.
+
+every run reads the Prefect variable `fastmcp_triage_config`, so a change there takes
+effect without a deploy. its `github_writes` key turns each kind of GitHub write on, off,
+or to a dry run.
+
+## develop
+
+from this directory, with no Cloud credentials:
+
+```sh
+uv sync --locked                 # install
+uv run pytest -q                 # test
+uv run ruff check . && uv run ruff format --check . && uv run ty check  # lint and type check
+uv run python -m flows.plans     # rebuild the generated plans after changing an agent's model or prompt
+```
+
+production installs the exact versions in `uv.lock`: the deploy writes them into every
+deployment and code node. to change a version, change the lockfile (`uv lock --upgrade`) and
+deploy.
+
+merging doesn't deploy. run [deploy agentic triage](https://github.com/PrefectHQ/fastmcp/actions/workflows/deploy-agentic.yml)
+to deploy the tip of `main`, or pass an older commit as `ref` to roll back.
+
+## docs
+
+the [maintenance and automation](https://gofastmcp.com/development/contributing#maintenance-and-automation)
+section of the contributing guide says what is automated and what needs a maintainer.
+how each part works is in its module docstring.
+
+## license
+
+[Apache 2.0](../../LICENSE)
